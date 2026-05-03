@@ -1,25 +1,25 @@
-# ==============================================================================
-# PROJET STREAMFLIX - COUCHE BRONZE
-# Objectif : Ingestion des données brutes vers le format Delta
-# ==============================================================================
-
-from pyspark.sql.functions import current_timestamp, lit
-
-def run_bronze_ingestion(spark):
+def run_bronze_ingestion(spark, file_path, table_name):
     """
     Fonction principale pour exécuter l'ingestion de la couche Bronze.
     """
-    print("🚀 [START] Démarrage du pipeline d'ingestion Bronze...")
+    print(f"🚀 [START] Démarrage de l'ingestion vers la table {table_name}...")
     
-    # TODO : Lire les données brutes (CSV/JSON)
-    # TODO : Ajouter la colonne de métadonnées (date d'ingestion)
-    # TODO : Sauvegarder en format Delta
+    # 1. Lire les données brutes (Exemple avec un fichier CSV)
+    print(f"📖 Lecture du fichier source : {file_path}")
+    df_raw = spark.read.format("csv") \
+        .option("header", "true") \
+        .option("inferSchema", "true") \
+        .load(file_path)
     
-    print("✅ [SUCCESS] Ingestion Bronze terminée avec succès !")
-
-# Point d'entrée du script
-if __name__ == "__main__":
-    # Dans Microsoft Fabric, la variable 'spark' est déjà fournie par l'environnement.
-    # On simule ici l'appel de notre fonction.
-    print("Initialisation de l'environnement PySpark...")
-    # run_bronze_ingestion(spark)
+    # 2. Ajouter la colonne de métadonnées (date d'ingestion)
+    print("⏳ Ajout de la colonne de métadonnées 'ingestion_date'...")
+    df_bronze = df_raw.withColumn("ingestion_date", current_timestamp())
+    
+    # 3. Sauvegarder en format Delta (Le fameux Delta Save Pattern)
+    print(f"💾 Sauvegarde dans la table Delta : {table_name}...")
+    df_bronze.write \
+        .format("delta") \
+        .mode("overwrite") \
+        .saveAsTable(table_name)
+    
+    print(f"✅ [SUCCESS] Ingestion Bronze terminée avec succès pour {table_name} !")
