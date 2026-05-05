@@ -1,3 +1,5 @@
+from pyspark.sql.functions import current_timestamp
+
 def run_bronze_ingestion(spark, file_path, table_name):
     """
     Fonction principale pour exécuter l'ingestion de la couche Bronze.
