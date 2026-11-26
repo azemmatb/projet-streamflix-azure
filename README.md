@@ -12,7 +12,20 @@
 
 ---
 
-## 🏗️ Architecture
+## 🗺️ Architecture overview
+
+```mermaid
+flowchart LR
+    S1["CSV files<br/>subscribers, streams"] --> BR
+    S2["User click events"] --> ES["Eventstream"] --> BR
+    BR[("🥉 Bronze<br/>raw data")] -- "PySpark<br/>cleansing & typing" --> SV[("🥈 Silver<br/>Delta")]
+    SV -- "PySpark<br/>joins & KPIs" --> GD[("🥇 Gold<br/>Delta")]
+    GD -- "Direct Lake" --> PB["Power BI<br/>dashboard"]
+    PL{{"Master Data Pipeline"}} -. "orchestrates" .-> BR
+    PL -. "success / failure" .-> AL["📧 Outlook alert"]
+```
+
+## 🏗️ Medallion layers
 
 The pipeline follows the **medallion architecture** to guarantee data quality:
 
