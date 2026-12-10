@@ -18,7 +18,7 @@
 flowchart LR
     S1["CSV files<br/>subscribers, streams"] --> BR
     S2["User click events"] --> ES["Eventstream"] --> BR
-    BR[("🥉 Bronze<br/>raw data")] -- "PySpark<br/>cleansing & typing" --> SV[("🥈 Silver<br/>Delta")]
+    BR[("🥉 Bronze<br/>raw data")] -- "PySpark<br/>cleansing & dedup" --> SV[("🥈 Silver<br/>Delta")]
     SV -- "PySpark<br/>joins & KPIs" --> GD[("🥇 Gold<br/>Delta")]
     GD -- "Direct Lake" --> PB["Power BI<br/>dashboard"]
     PL{{"Master Data Pipeline"}} -. "orchestrates" .-> BR
@@ -29,18 +29,28 @@ flowchart LR
 
 The pipeline follows the **medallion architecture** to guarantee data quality:
 
-1. **🥉 Bronze layer (raw):** raw ingestion of CSV files (subscribers, streams) and real-time traffic captured with Eventstream.
-2. **🥈 Silver layer (cleansed):** cleansing and typing with PySpark (null handling with `COALESCE`, deduplication, standardisation).
-3. **🥇 Gold layer (curated):** business modelling (joins, aggregations, viewing KPIs).
+1. **🥉 Bronze layer (raw):** CSV files (subscribers, streams) landed as Delta tables exactly as delivered, plus `ingestion_date` and `source_file` for traceability. Real-time click events arrive through Eventstream.
+2. **🥈 Silver layer (cleansed):** one reusable PySpark function trims text, drops rows without a business key (and reports how many), deduplicates on that key, then applies table-specific rules (for subscribers: missing plan → `Gratuit`, `est_premium` flag).
+3. **🥇 Gold layer (curated):** streams joined to subscribers, then KPIs per plan: total streams and distinct active viewers. Streams without a known subscriber are excluded and counted.
 
 📁 Code by layer in [`/src`](src): `01_bronze`, `02_silver`, `03_gold`
+
+**Run order** (one notebook activity per step in the master pipeline):
+
+```python
+run_bronze_ingestion(spark, "Files/raw/users.csv", "bronze_users")
+run_bronze_ingestion(spark, "Files/raw/streams.csv", "bronze_streams")
+run_silver_transformation(spark, "bronze_users", "silver_users", ["user_id"], standardise_subscribers)
+run_silver_transformation(spark, "bronze_streams", "silver_streams", ["stream_id"])
+run_gold_aggregation(spark, "silver_users", "silver_streams", "gold_kpi_plans")
+```
 
 ---
 
 ## 🚀 Key features
 
 ### 1. PySpark transformations
-Modular code orchestration and thorough data cleansing (missing values and data types).
+One function per layer, reused for each table, with a short report of rows loaded, dropped or excluded at every step.
 *(Master pipeline run and Silver result:)*
 <img width="1720" height="1269" alt="Master pipeline and Silver result" src="https://github.com/user-attachments/assets/c69753be-bd7c-4153-87f2-064df47d8fe0" />
 
@@ -58,3 +68,11 @@ End-to-end pipeline automation, with an email notification on success or failure
 KPIs served in Power BI with Direct Lake mode: fast reports with no data duplication.
 *(Dashboard:)*
 <img width="1716" height="1261" alt="Power BI dashboard" src="https://github.com/user-attachments/assets/492dbacc-6bda-49ec-83b7-395577e23589" />
+
+---
+
+## 🚧 Limitations & next steps
+
+- **Full reloads:** each run overwrites every table. Next: incremental loads with a Delta `MERGE`.
+- **Types:** Silver standardises text but does not cast every column yet. Next: an explicit schema per table.
+- **Streaming:** the Eventstream lands raw click events in Bronze; they are not used in the Gold KPIs yet.

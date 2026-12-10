@@ -1,36 +1,58 @@
 # ==============================================================================
-# PROJET STREAMFLIX - COUCHE SILVER
-# Objectif : Nettoyage, déduplication et standardisation (Data Quality)
+# STREAMFLIX - SILVER LAYER
+# Cleansing and standardisation: trimmed text, one row per business key,
+# and business rules applied to the subscribers table.
 # ==============================================================================
 
-from pyspark.sql.functions import col, lit, coalesce, when
+from pyspark.sql.functions import col, lit, coalesce, trim
 
-#j'appelle la machine run silver et branche le moteur, prend dans une source et cible cette table precise
-def run_silver_transformation(spark, source_table, target_table):
+DEFAULT_PLAN = "Gratuit"  # a subscriber with no plan is on the free plan
+
+
+def standardise_subscribers(df):
+    """Business rules for the subscribers table."""
+    return (
+        df
+        .withColumn("plan_abonnement", coalesce(trim(col("plan_abonnement")), lit(DEFAULT_PLAN)))
+        .withColumn("est_premium", col("plan_abonnement") == lit("Premium"))
+    )
+
+
+def run_silver_transformation(spark, source_table, target_table, key_columns, rules=None):
     """
-    Fonction principale pour nettoyer les données de Bronze vers Silver.
+    Clean one Bronze table into Silver.
+
+    key_columns: business key used for deduplication (e.g. ["user_id"]).
+    rules:       optional function with table-specific business rules.
     """
-    print(f"🚀 [START] Démarrage du pipeline de nettoyage Silver pour {target_table}...")
-    
-    # 1. Lecture de la donnée Bronze sécurisée
-    #li la table en format delta et prend la table source
-    print(f"📖 Lecture de la table source : {source_table}")
-    df_bronze = spark.read.format("delta").table(source_table)
-    
-    # 2. Application des "Data Quality Patterns"
-    # enleve les doublons, si vide dans la colonne plan abonnement met grastuit a la place et tous ce qui est premium sera dans la table est premium car vrai si non, non
-    print("🧹 Nettoyage et standardisation en cours...")
-    df_silver = df_bronze \
-        .dropDuplicates() \
-        .withColumn("plan_abonnement", coalesce(col("plan_abonnement"), lit("Gratuit"))) \
-        .withColumn("est_premium", when(col("plan_abonnement") == "Premium", True).otherwise(False))
-    
-    # 3. Sauvegarde dans la couche Silver
-    # une fois tous fais, met le fichier tranformner en delta, rremplace les donner par les nouvelle et sauvegarde en tant que cette table
-    print(f"💾 Sauvegarde dans la table Delta Silver : {target_table}...")
-    df_silver.write \
-        .format("delta") \
-        .mode("overwrite") \
-        .saveAsTable(target_table)
-    
-    print(f"✅ [SUCCESS] Transformation Silver terminée avec succès pour {target_table} !")
+    print(f"[SILVER] {source_table} -> {target_table}")
+
+    df = spark.read.table(source_table).drop("ingestion_date", "source_file")
+
+    # Trim every text column so joins and filters are not broken by stray spaces
+    for name, dtype in df.dtypes:
+        if dtype == "string":
+            df = df.withColumn(name, trim(col(name)))
+
+    # Rows without a key cannot be joined later: drop them and say how many
+    missing_key = df.filter(" OR ".join(f"{k} IS NULL" for k in key_columns))
+    dropped = missing_key.count()
+    df = df.dropna(subset=key_columns)
+
+    # One row per business key
+    df = df.dropDuplicates(key_columns)
+
+    if rules is not None:
+        df = rules(df)
+
+    (df.write.format("delta")
+        .mode("overwrite")
+        .option("overwriteSchema", "true")
+        .saveAsTable(target_table))
+
+    print(f"[SILVER] {target_table}: {df.count()} rows written, {dropped} rows without a key dropped")
+
+
+# Example calls (see the README for the full run order):
+# run_silver_transformation(spark, "bronze_users", "silver_users", ["user_id"], standardise_subscribers)
+# run_silver_transformation(spark, "bronze_streams", "silver_streams", ["stream_id"])
