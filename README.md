@@ -38,11 +38,11 @@ The pipeline follows the **medallion architecture** to guarantee data quality:
 **Run order** (one notebook activity per step in the master pipeline):
 
 ```python
-run_bronze_ingestion(spark, "Files/raw/users.csv", "bronze_users")
-run_bronze_ingestion(spark, "Files/raw/streams.csv", "bronze_streams")
+run_bronze_ingestion(spark, "Files/data/users.csv.txt", "bronze_users")
+run_bronze_ingestion(spark, "Files/data/streams.csv", "bronze_streams")
 run_silver_transformation(spark, "bronze_users", "silver_users", ["user_id"], standardise_subscribers)
 run_silver_transformation(spark, "bronze_streams", "silver_streams", ["stream_id"])
-run_gold_aggregation(spark, "silver_users", "silver_streams", "gold_kpi_plans")
+run_gold_aggregation(spark, "silver_users", "silver_streams", "gold_kpi_visionnages")
 ```
 
 ---
