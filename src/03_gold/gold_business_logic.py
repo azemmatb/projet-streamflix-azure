@@ -33,4 +33,7 @@ def run_gold_aggregation(spark, users_silver_table, streams_silver_table, target
         .option("overwriteSchema", "true")
         .saveAsTable(target_table))
 
-    print(f"[GOLD] {target_table}: {df_gold.count()} plans, {orphan_streams} streams without a known subscriber excluded")
+    print(
+        f"[GOLD] {target_table}: {df_gold.count()} plans, "
+        f"{orphan_streams} streams without a known subscriber excluded"
+    )
